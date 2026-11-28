@@ -28,6 +28,7 @@ jobs:
         env:
           GEMINI_CALO_API_KEYS: ${{ secrets.GEMINI_KEYS }}
           GEMINI_CALO_HTTP_PORT: "8080"
+          GEMINI_CALO_LOG_LEVEL: INFO
         run: |
           nohup gemini-calo > /tmp/gemini-calo.log 2>&1 &
           for i in $(seq 1 30); do
@@ -42,3 +43,21 @@ jobs:
           GOOGLE_GENERATIVE_AI_API_KEY: local-proxy
         with:
           model: google/gemini-3.5-flash-lite
+
+      - name: Post debug logs on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          {
+            echo '### gemini-calo log'
+            echo '```'
+            tail -n 40 /tmp/gemini-calo.log | cut -c1-300
+            echo '```'
+            echo '### opencode logs'
+            echo '```'
+            for f in $(ls -t ~/.local/share/opencode/log/* 2>/dev/null | head -1); do tail -n 60 "$f" | cut -c1-300; done
+            echo '```'
+          } > /tmp/debug.md
+          gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body-file /tmp/debug.md || true
