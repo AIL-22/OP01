@@ -22,8 +22,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Gemini Calo proxy
-        run: pip install gemini-calo
+      - name: Pick a working OpenRouter key
+        env:
+          K1: ${{ secrets.OPENROUTER_API_KEY }}
+          K2: ${{ secrets.OPENROUTER_API_KEY_2 }}
+        run: |
+          pick=""
+          for k in "$K1" "$K2"; do
+            [ -z "$k" ] && continue
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $k" https://openrouter.ai/api/v1/key || echo 000)
+            echo "key check: HTTP $code"
+            if [ "$code" = "200" ]; then pick="$k"; break; fi
+          done
+          [ -z "$pick" ] && pick="$K1"
+          echo "::add-mask::$pick"
+          echo "OPENROUTER_API_KEY=$pick" >> "$GITHUB_ENV"
 
       - name: Install image tools (only with #art)
         if: contains(github.event.comment.body, '#art')
@@ -31,28 +44,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core > /dev/null
           pip install -q pillow numpy opencv-python-headless scikit-image scipy
-          pip install -q rembg onnxruntime || echo "rembg unavailable, GrabCut fallback"
-
-      - name: Start Gemini Calo proxy
-        env:
-          GEMINI_CALO_API_KEYS: ${{ secrets.GEMINI_KEYS }}
-          GEMINI_CALO_HTTP_PORT: "8080"
-          GEMINI_CALO_LOG_LEVEL: INFO
-          GEMINI_CALO_LOG_FILE: /tmp/gemini-calo-app.log
-        run: |
-          nohup gemini-calo > /tmp/gemini-calo.log 2>&1 &
-          for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8080/ && break
-            sleep 1
-          done
-          curl -sf http://127.0.0.1:8080/ || (cat /tmp/gemini-calo.log; exit 1)
 
       - uses: anomalyco/opencode/github@latest
-        env:
-          GEMINI_API_KEY: local-proxy
-          GOOGLE_GENERATIVE_AI_API_KEY: local-proxy
         with:
-          model: ${{ contains(github.event.comment.body, '#strong') && 'google/gemini-3.5-flash' || 'google/gemini-3.5-flash-lite' }}
+          model: ${{ contains(github.event.comment.body, '#strong') && 'openrouter/anthropic/claude-sonnet-4.5' || 'openrouter/qwen/qwen3-coder' }}
 
       - name: Post debug logs on failure
         if: failure()
@@ -61,10 +56,6 @@ jobs:
           NUM: ${{ github.event.issue.number || github.event.pull_request.number }}
         run: |
           {
-            echo '### gemini-calo log'
-            echo '```'
-            tail -n 40 /tmp/gemini-calo.log | cut -c1-300
-            echo '```'
             echo '### opencode logs'
             echo '```'
             for f in $(ls -t ~/.local/share/opencode/log/* 2>/dev/null | head -1); do tail -n 60 "$f" | cut -c1-300; done
