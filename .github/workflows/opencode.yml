@@ -9,7 +9,7 @@ jobs:
       github.event.comment.user.type != 'Bot' &&
       (contains(github.event.comment.body, '/oc') || contains(github.event.comment.body, '/opencode'))
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: write
       pull-requests: write
@@ -21,41 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Pick the best OpenRouter key
-        env:
-          K1: ${{ secrets.OPENROUTER_API_KEY }}
-          K2: ${{ secrets.OPENROUTER_API_KEY_2 }}
-        run: |
-          python3 - <<'PY' | tee /tmp/keyinfo.txt
-          import os, json, urllib.request
-          def call(path, k):
-              req = urllib.request.Request("https://openrouter.ai/api/v1" + path, headers={"Authorization": "Bearer " + k})
-              try:
-                  return json.load(urllib.request.urlopen(req, timeout=20))
-              except Exception as e:
-                  return {"error": str(e)[:80]}
-          best = None
-          for name in ("K1", "K2"):
-              k = os.environ.get(name, "")
-              if not k: continue
-              info = call("/key", k).get("data", {})
-              cr = call("/credits", k).get("data", {})
-              remaining = None
-              if cr.get("total_credits") is not None:
-                  remaining = cr["total_credits"] - cr.get("total_usage", 0)
-              elif info.get("limit_remaining") is not None:
-                  remaining = info["limit_remaining"]
-              free = bool(info.get("is_free_tier"))
-              print(f"{name}: free_tier={free} usage={info.get('usage')} limit={info.get('limit')} remaining={remaining}")
-              score = remaining if remaining is not None else (-1 if free else 0)
-              if best is None or score > best[0]:
-                  best = (score, k, name, free)
-          print("chosen:", best[2] if best else None)
-          open(os.environ["GITHUB_ENV"], "a").write("OPENROUTER_API_KEY=%s\nKEY_SCORE=%s\n" % (best[1], best[0]))
-          print("::add-mask::" + best[1])
-          PY
-          gh issue comment "$NUM" --body "$(printf 'معلومات مفاتيح OpenRouter:\n```\n%s\n```' "$(cat /tmp/keyinfo.txt)")" || true
-
       - name: Install image tools (only with #art)
         if: contains(github.event.comment.body, '#art')
         run: |
@@ -66,14 +31,44 @@ jobs:
       - name: Install opencode CLI
         run: npm i -g opencode-ai 2>&1 | tail -3 && opencode --version
 
-      - name: Run opencode
+      - name: Run opencode (tries free models with both keys)
+        env:
+          K1: ${{ secrets.OPENROUTER_API_KEY }}
+          K2: ${{ secrets.OPENROUTER_API_KEY_2 }}
         run: |
-          if echo "$COMMENT" | grep -q '#strong'; then MODEL='openrouter/anthropic/claude-sonnet-4.5'; else MODEL='openrouter/qwen/qwen3-coder'; fi
-          if python3 -c "import os,sys; sys.exit(0 if float(os.environ.get('KEY_SCORE','0'))<=0.3 else 1)"; then MODEL='openrouter/qwen/qwen3-coder:free'; fi
-          echo "model=$MODEL"
           git checkout -b "opencode/issue${NUM}-$(date +%s)"
-          set -o pipefail
-          opencode run -m "$MODEL" "$COMMENT" 2>&1 | tee /tmp/oc.log
+          python3 - <<'PY'
+          import os, json, subprocess, urllib.request, sys
+          data = json.load(urllib.request.urlopen("https://openrouter.ai/api/v1/models", timeout=30))["data"]
+          free = [m for m in data if m["id"].endswith(":free") and "tools" in (m.get("supported_parameters") or [])]
+          ids = [m["id"] for m in free]
+          prefs = ["qwen3-coder", "gpt-oss-120b", "deepseek", "glm", "kimi", "qwen3", "llama-3.3-70b", "gemma"]
+          ordered = []
+          for p in prefs:
+              ordered += [i for i in ids if p in i and i not in ordered]
+          ordered += [i for i in ids if i not in ordered]
+          print("free tool-capable models:", ordered, flush=True)
+          keys = [k for k in (os.environ.get("K1"), os.environ.get("K2")) if k]
+          log = open("/tmp/oc.log", "a")
+          ok = False
+          for model in ordered[:5]:
+              for ki, key in enumerate(keys, 1):
+                  hdr = f"\n===== model={model} key={ki} =====\n"
+                  print(hdr, flush=True); log.write(hdr)
+                  env = dict(os.environ, OPENROUTER_API_KEY=key)
+                  try:
+                      p = subprocess.run(["opencode", "run", "-m", "openrouter/" + model, os.environ["COMMENT"]],
+                                         env=env, capture_output=True, text=True, timeout=1200)
+                      out = (p.stdout or "") + (p.stderr or "")
+                      rc = p.returncode
+                  except subprocess.TimeoutExpired:
+                      out, rc = "TIMEOUT", 1
+                  print(out[-1500:], flush=True); log.write(out[-6000:]); log.flush()
+                  if rc == 0 and "Error:" not in out and os.path.isdir("game") and os.path.exists("game/index.html"):
+                      ok = True; break
+              if ok: break
+          sys.exit(0 if ok else 1)
+          PY
 
       - name: Commit, push and open PR
         run: |
@@ -91,5 +86,5 @@ jobs:
       - name: Post debug logs on failure
         if: failure()
         run: |
-          { echo '### opencode log (tail)'; echo '```'; tail -n 70 /tmp/oc.log 2>/dev/null | cut -c1-300; echo '```'; } > /tmp/debug.md
+          { echo '### opencode log (tail)'; echo '```'; tail -n 60 /tmp/oc.log 2>/dev/null | sed -E 's/sk-or-[A-Za-z0-9_-]+/[REDACTED]/g' | cut -c1-300; echo '```'; } > /tmp/debug.md
           gh issue comment "$NUM" --body-file /tmp/debug.md || true
