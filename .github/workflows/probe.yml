@@ -28,19 +28,32 @@ jobs:
               print('IMAGE_OK' if any('inlineData' in p for p in ps) else 'TEXT_OK')
           PY
           probe() {
-            kind="$1"; model="$2"
+            kind="$1"; model="$2"; key="$3"; n="$4"
             if [ "$kind" = img ]; then
               body='{"contents":[{"parts":[{"text":"Draw a simple red circle on white background"}]}],"generationConfig":{"responseModalities":["TEXT","IMAGE"]}}'
             else
               body='{"contents":[{"parts":[{"text":"Reply with the single word: ok"}]}]}'
             fi
             rm -f /tmp/r.json
-            c=$(curl -s -m 75 -o /tmp/r.json -w '%{http_code}' -H "x-goog-api-key: $K" -H 'Content-Type: application/json' -d "$body" "$U/$model:generateContent")
-            [ "$c" = 000 ] && { echo "$kind $model -> TIMEOUT" >> /tmp/out.txt; return; }
-            echo "$kind $model -> $c $(python3 /tmp/chk.py)" >> /tmp/out.txt
+            c=$(curl -s -m 60 -o /tmp/r.json -w '%{http_code}' -H "x-goog-api-key: $key" -H 'Content-Type: application/json' -d "$body" "$U/$model:generateContent")
+            [ "$c" = 000 ] && { echo "k$n $model -> TIMEOUT" >> /tmp/out.txt; return; }
+            echo "k$n $model -> $c $(python3 /tmp/chk.py)" >> /tmp/out.txt
           }
-          for m in gemini-3.1-pro-preview gemini-3.8-flash gemini-3.5-flash gemini-pro-latest gemini-4-neon; do probe txt $m; done
-          for m in gemini-3-pro-image gemini-3.1-flash-image nano-banana-pro-preview gemini-2.5-flash-image; do probe img $m; done
+          i=0
+          for key in "${KS[@]}"; do
+            i=$((i+1))
+            probe img gemini-3.1-flash-image "$key" $i
+            probe img gemini-2.5-flash-image "$key" $i
+            probe txt gemini-3.1-pro-preview "$key" $i
+            probe txt gemini-2.5-pro "$key" $i
+          done
+          # full error text for key 1, one image model
+          curl -s -m 60 -H "x-goog-api-key: ${KS[0]}" -H 'Content-Type: application/json' -d '{"contents":[{"parts":[{"text":"circle"}]}],"generationConfig":{"responseModalities":["TEXT","IMAGE"]}}' "$U/gemini-3.1-flash-image:generateContent" | python3 -c "
+          import sys,json,re
+          try:
+              d=json.load(sys.stdin)
+              print('FULL1:', re.sub(r'\\s+',' ',json.dumps(d.get('error',{}))[:900]))
+          except Exception as e: print('FULL1 err',e)" >> /tmp/out.txt
           cat /tmp/out.txt
       - name: Post result
         if: always()
