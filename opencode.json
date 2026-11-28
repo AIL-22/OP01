@@ -1,18 +1,4 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "google/gemini-3.5-flash-lite",
-  "provider": {
-    "google": {
-      "options": {
-        "baseURL": "http://127.0.0.1:8080/v1beta",
-        "apiKey": "local-proxy"
-      },
-      "models": {
-        "gemini-3.5-flash": {
-          "name": "Gemini 3.5 Flash",
-          "limit": { "context": 1048576, "output": 65536 }
-        }
-      }
-    }
-  }
+  "model": "openrouter/qwen/qwen3-coder"
 }
