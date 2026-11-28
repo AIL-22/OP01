@@ -25,4 +25,4 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.A01 }}
           GOOGLE_GENERATIVE_AI_API_KEY: ${{ secrets.A01 }}
         with:
-          model: google/gemini-2.5-flash-lite
+          model: google/gemini-3.5-flash-lite
