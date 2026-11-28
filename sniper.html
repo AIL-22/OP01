@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لعبة القناص الثنائية الأبعاد</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #111;
+            color: #fff;
+            font-family: Tahoma, sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            height: 100%;
+            max-height: 600px;
+            background: #2b3e50;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            cursor: crosshair;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(to bottom, #87CEEB, #2e8b57);
+        }
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            text-align: center;
+            padding: 20px;
+        }
+        h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            color: #f39c12;
+            text-shadow: 2px 2px #000;
+        }
+        p {
+            font-size: 1.2rem;
+            margin-bottom: 20px;
+            color: #ecf0f1;
+        }
+        .btn {
+            background-color: #e74c3c;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 1.2rem;
+            border-radius: 5px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px #c0392b;
+            transition: 0.1s;
+        }
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 #c0392b;
+        }
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.1rem;
+            font-weight: bold;
+            pointer-events: none;
+            z-index: 5;
+            text-shadow: 1px 1px 2px #000;
+        }
+        .hud-item {
+            background: rgba(0, 0, 0, 0.4);
+            padding: 8px 15px;
+            border-radius: 5px;
+        }
+        #reload-msg {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(231, 76, 60, 0.9);
+            padding: 10px 20px;
+            border-radius: 5px;
+            font-weight: bold;
+            display: none;
+            z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- شاشة البداية -->
+    <div id="start-screen" class="screen">
+        <h1>لعبة القناص</h1>
+        <p>تصويب دقيق، ذخيرتك محدودة، واقضِ على الأهداف قبل نفاد الوقت!</p>
+        <button class="btn" onclick="startGame()">ابدأ اللعبة</button>
+    </div>
+
+    <!-- شاشة النهاية -->
+    <div id="gameover-screen" class="screen" style="display: none;">
+        <h1>انتهت الجولة!</h1>
+        <p id="final-score">النقاط: 0</p>
+        <button class="btn" onclick="startGame()">إعادة اللعب</button>
+    </div>
+
+    <!-- واجهة اللعبة -->
+    <div id="ui">
+        <div class="hud-item">النقاط: <span id="score">0</span></div>
+        <div class="hud-item">الذخيرة: <span id="ammo">6</span>/6</div>
+        <div class="hud-item">الوقت: <span id="timer">30</span>ث</div>
+    </div>
+
+    <div id="reload-msg">نفدت الذخيرة! انقر أو اضغط R لإعادة التعبئة</div>
+
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // عناصر واجهة المستخدم
+    const scoreEl = document.getElementById('score');
+    const ammoEl = document.getElementById('ammo');
+    const timerEl = document.getElementById('timer');
+    const startScreen = document.getElementById('start-screen');
+    const gameoverScreen = document.getElementById('gameover-screen');
+    const finalScoreEl = document.getElementById('final-score');
+    const reloadMsg = document.getElementById('reload-msg');
+
+    // متغيرات اللعبة
+    let score = 0;
+    let ammo = 6;
+    const maxAmmo = 6;
+    let timeLeft = 30;
+    let gameInterval = null;
+    let spawnInterval = null;
+    let targets = [];
+    let particles = [];
+    let isPlaying = false;
+
+    // موقع مؤشر القناص
+    let crosshair = { x: canvas.width / 2, y: canvas.height / 2 };
+
+    // صوت إطلاق النار والتعمير باستخدام Web Audio API
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSound(type) {
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'shoot') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(300, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.15);
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.15);
+        } else if (type === 'reload') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(600, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+        } else if (type === 'hit') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        }
+    }
+
+    // بدء اللعبة
+    function startGame() {
+        startScreen.style.display = 'none';
+        gameoverScreen.style.display = 'none';
+        score = 0;
+        ammo = maxAmmo;
+        timeLeft = 30;
+        targets = [];
+        particles = [];
+        isPlaying = true;
+
+        updateUI();
+
+        // مؤقت الجولة
+        clearInterval(gameInterval);
+        gameInterval = setInterval(() => {
+            timeLeft--;
+            updateUI();
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }, 1000);
+
+        // مولد الأهداف
+        clearInterval(spawnInterval);
+        spawnInterval = setInterval(spawnTarget, 1000);
+    }
+
+    // إنهاء اللعبة
+    function endGame() {
+        isPlaying = false;
+        clearInterval(gameInterval);
+        clearInterval(spawnInterval);
+        finalScoreEl.textContent = `النقاط: ${score}`;
+        gameoverScreen.style.display = 'flex';
+    }
+
+    // تحديث الواجهة
+    function updateUI() {
+        scoreEl.textContent = score;
+        ammoEl.textContent = ammo;
+        timerEl.textContent = timeLeft;
+        reloadMsg.style.display = (ammo === 0) ? 'block' : 'none';
+    }
+
+    // إنشاء هدف جديد
+    function spawnTarget() {
+        if (!isPlaying) return;
+
+        // الصعوبة تزداد مع الوقت أو النقاط
+        let radius = Math.max(15, 40 - Math.floor(score / 5));
+        let x = Math.random() * (canvas.width - 100) + 50;
+        let y = Math.random() * (canvas.height - 200) + 100;
+        let speed = 1 + score * 0.1;
+        let dx = (Math.random() - 0.5) * speed;
+        let dy = (Math.random() - 0.5) * speed;
+        let type = Math.random() > 0.7 ? 'moving' : 'static';
+
+        targets.push({ x, y, radius, dx, dy, type, life: 100 });
+    }
+
+    // إضافة تأثيرات بصرية عند الإصابة
+    function createHitEffect(x, y) {
+        for (let i = 0; i < 10; i++) {
+            particles.push({
+                x, y,
+                dx: (Math.random() - 0.5) * 6,
+                dy: (Math.random() - 0.5) * 6,
+                radius: Math.random() * 3 + 1,
+                alpha: 1
+            });
+        }
+    }
+
+    // إطلاق النار
+    function shoot() {
+        if (!isPlaying) return;
+
+        if (ammo <= 0) {
+            reload();
+            return;
+        }
+
+        ammo--;
+        playSound('shoot');
+        updateUI();
+
+        // التحقق من إصابة الأهداف
+        let hit = false;
+        for (let i = targets.length - 1; i >= 0; i--) {
+            let t = targets[i];
+            let dist = Math.hypot(crosshair.x - t.x, crosshair.y - t.y);
+            if (dist <= t.radius) {
+                hit = true;
+                score += Math.round(50 / t.radius); // الأهداف الأصغر تمنح نقاطاً أكثر
+                createHitEffect(t.x, t.y);
+                playSound('hit');
+                targets.splice(i, 1);
+                break;
+            }
+        }
+    }
+
+    // إعادة تعبئة الذخيرة
+    function reload() {
+        if (ammo < maxAmmo) {
+            ammo = maxAmmo;
+            playSound('reload');
+            updateUI();
+        }
+    }
+
+    // أحداث الإدخال (ماوس ولمس)
+    function getCanvasPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.clientX || (e.touches && e.touches[0].clientX);
+        const clientY = e.clientY || (e.touches && e.touches[0].clientY);
+        if (clientX === undefined) return;
+        crosshair.x = (clientX - rect.left) * (canvas.width / rect.width);
+        crosshair.y = (clientY - rect.top) * (canvas.height / rect.height);
+    }
+
+    canvas.addEventListener('mousemove', (e) => {
+        getCanvasPos(e);
+    });
+
+    canvas.addEventListener('touchmove', (e) => {
+        getCanvasPos(e);
+        e.preventDefault();
+    }, { passive: false });
+
+    canvas.addEventListener('click', (e) => {
+        getCanvasPos(e);
+        shoot();
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        getCanvasPos(e);
+        shoot();
+        e.preventDefault();
+    }, { passive: false });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'r' || e.key === 'R') {
+            reload();
+        }
+    });
+
+    // حلقة الرسم والتحديث (Game Loop)
+    function update() {
+        if (isPlaying) {
+            // تحديث الأهداف
+            for (let i = targets.length - 1; i >= 0; i--) {
+                let t = targets[i];
+                t.x += t.dx;
+                t.y += t.dy;
+
+                // ارتطام بالحواف
+                if (t.x - t.radius < 0 || t.x + t.radius > canvas.width) t.dx *= -1;
+                if (t.y - t.radius < 50 || t.y + t.radius > canvas.height) t.dy *= -1;
+            }
+
+            // تحديث الجزيئات
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.dx;
+                p.y += p.dy;
+                p.alpha -= 0.03;
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+    }
+
+    function draw() {
+        // مسح الشاشة
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // رسم المشهد الخلفي (تلال وأشجار بسيطة)
+        ctx.fillStyle = '#228B22';
+        ctx.fillRect(0, canvas.height - 100, canvas.width, 100);
+
+        ctx.fillStyle = '#1e73be';
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height - 100);
+        ctx.lineTo(200, canvas.height - 300);
+        ctx.lineTo(400, canvas.height - 100);
+        ctx.fill();
+
+        ctx.fillStyle = '#165a8e';
+        ctx.beginPath();
+        ctx.moveTo(300, canvas.height - 100);
+        ctx.lineTo(600, canvas.height - 250);
+        ctx.lineTo(800, canvas.height - 100);
+        ctx.fill();
+
+        // رسم الأهداف (أعداء على شكل دوائر هدف دائري)
+        targets.forEach(t => {
+            // دائرة خارجية حمراء
+            ctx.fillStyle = '#e74c3c';
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // دائرة بيضاء
+            ctx.fillStyle = '#ecf0f1';
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.radius * 0.6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // دائرة حمراء مركزية
+            ctx.fillStyle = '#e74c3c';
+            ctx.beginPath();
+            ctx.arc(t.x, t.y, t.radius * 0.2, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // رسم الجزيئات
+        particles.forEach(p => {
+            ctx.fillStyle = `rgba(241, 196, 15, ${p.alpha})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            ctx.fill();
+        });
+
+        // رسم منظار القناص (Crosshair)
+        if (isPlaying) {
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+            ctx.lineWidth = 2;
+
+            // دائرة المنظار
+            ctx.beginPath();
+            ctx.arc(crosshair.x, crosshair.y, 25, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // خطوط التقاطع
+            ctx.beginPath();
+            ctx.moveTo(crosshair.x - 35, crosshair.y);
+            ctx.lineTo(crosshair.x - 10, crosshair.y);
+            ctx.moveTo(crosshair.x + 10, crosshair.y);
+            ctx.lineTo(crosshair.x + 35, crosshair.y);
+            ctx.moveTo(crosshair.x, crosshair.y - 35);
+            ctx.lineTo(crosshair.x, crosshair.y - 10);
+            ctx.moveTo(crosshair.x, crosshair.y + 10);
+            ctx.lineTo(crosshair.x, crosshair.y + 35);
+            ctx.stroke();
+
+            // نقطة المركز
+            ctx.fillStyle = 'red';
+            ctx.fillRect(crosshair.x - 1, crosshair.y - 1, 2, 2);
+        }
+    }
+
+    function loop() {
+        update();
+        draw();
+        requestAnimationFrame(loop);
+    }
+
+    loop();
+</script>
+
+</body>
+</html>
