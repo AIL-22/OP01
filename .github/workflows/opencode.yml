@@ -21,21 +21,40 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Pick a working OpenRouter key
+      - name: Pick the best OpenRouter key
         env:
           K1: ${{ secrets.OPENROUTER_API_KEY }}
           K2: ${{ secrets.OPENROUTER_API_KEY_2 }}
         run: |
-          pick=""
-          for k in "$K1" "$K2"; do
-            [ -z "$k" ] && continue
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $k" https://openrouter.ai/api/v1/key || echo 000)
-            echo "key check: HTTP $code"
-            if [ "$code" = "200" ]; then pick="$k"; break; fi
-          done
-          [ -z "$pick" ] && pick="$K1"
-          echo "::add-mask::$pick"
-          echo "OPENROUTER_API_KEY=$pick" >> "$GITHUB_ENV"
+          python3 - <<'PY' | tee /tmp/keyinfo.txt
+          import os, json, urllib.request
+          def call(path, k):
+              req = urllib.request.Request("https://openrouter.ai/api/v1" + path, headers={"Authorization": "Bearer " + k})
+              try:
+                  return json.load(urllib.request.urlopen(req, timeout=20))
+              except Exception as e:
+                  return {"error": str(e)[:80]}
+          best = None
+          for name in ("K1", "K2"):
+              k = os.environ.get(name, "")
+              if not k: continue
+              info = call("/key", k).get("data", {})
+              cr = call("/credits", k).get("data", {})
+              remaining = None
+              if cr.get("total_credits") is not None:
+                  remaining = cr["total_credits"] - cr.get("total_usage", 0)
+              elif info.get("limit_remaining") is not None:
+                  remaining = info["limit_remaining"]
+              free = bool(info.get("is_free_tier"))
+              print(f"{name}: free_tier={free} usage={info.get('usage')} limit={info.get('limit')} remaining={remaining}")
+              score = remaining if remaining is not None else (-1 if free else 0)
+              if best is None or score > best[0]:
+                  best = (score, k, name, free)
+          print("chosen:", best[2] if best else None)
+          open(os.environ["GITHUB_ENV"], "a").write("OPENROUTER_API_KEY=%s\nKEY_SCORE=%s\n" % (best[1], best[0]))
+          print("::add-mask::" + best[1])
+          PY
+          gh issue comment "$NUM" --body "$(printf 'معلومات مفاتيح OpenRouter:\n```\n%s\n```' "$(cat /tmp/keyinfo.txt)")" || true
 
       - name: Install image tools (only with #art)
         if: contains(github.event.comment.body, '#art')
@@ -50,6 +69,7 @@ jobs:
       - name: Run opencode
         run: |
           if echo "$COMMENT" | grep -q '#strong'; then MODEL='openrouter/anthropic/claude-sonnet-4.5'; else MODEL='openrouter/qwen/qwen3-coder'; fi
+          if python3 -c "import os,sys; sys.exit(0 if float(os.environ.get('KEY_SCORE','0'))<=0.3 else 1)"; then MODEL='openrouter/qwen/qwen3-coder:free'; fi
           echo "model=$MODEL"
           git checkout -b "opencode/issue${NUM}-$(date +%s)"
           set -o pipefail
