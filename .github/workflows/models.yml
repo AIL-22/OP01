@@ -1,0 +1,27 @@
+name: models
+on: workflow_dispatch
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: List models
+        env:
+          GEMINI_KEYS: ${{ secrets.GEMINI_KEYS }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          K="${GEMINI_KEYS%%,*}"
+          curl -s -m 30 -H "x-goog-api-key: $K" 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200' -o /tmp/m.json
+          python3 - <<'PY' > /tmp/res.md
+          import json
+          d=json.load(open('/tmp/m.json'))
+          ms=d.get('models',[])
+          print('total',len(ms))
+          for m in ms:
+              n=m['name'].replace('models/','')
+              meth=','.join(x.replace('generate','g').replace('Content','C') for x in m.get('supportedGenerationMethods',[]))
+              print(f"{n} | {meth}")
+          PY
+          { echo '```'; cat /tmp/res.md; echo '```'; } > /tmp/out.md
+          gh issue comment 15 --repo "$GITHUB_REPOSITORY" --body-file /tmp/out.md
