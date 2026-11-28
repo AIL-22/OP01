@@ -64,11 +64,20 @@ jobs:
                   except subprocess.TimeoutExpired:
                       out, rc = "TIMEOUT", 1
                   print(out[-1500:], flush=True); log.write(out[-6000:]); log.flush()
-                  if rc == 0 and "Error:" not in out and os.path.isdir("game") and os.path.exists("game/index.html"):
+                  if rc == 0 and "Error:" not in out and subprocess.run("git status --porcelain slides game | grep -q .", shell=True).returncode == 0:
                       ok = True; break
               if ok: break
           sys.exit(0 if ok else 1)
           PY
+
+      - name: Visual QA screenshots (Playwright)
+        if: always()
+        continue-on-error: true
+        run: |
+          if git status --porcelain slides | grep -q '\.html'; then
+            pip install -q playwright && playwright install --with-deps chromium > /dev/null 2>&1
+            python3 .github/qa/shots.py || true
+          fi
 
       - name: Commit, push and open PR
         run: |
