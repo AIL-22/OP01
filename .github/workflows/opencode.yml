@@ -11,6 +11,7 @@ jobs:
       contains(github.event.comment.body, '/oc') ||
       contains(github.event.comment.body, '/opencode')
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       id-token: write
       contents: write
@@ -23,6 +24,14 @@ jobs:
 
       - name: Install Gemini Calo proxy
         run: pip install gemini-calo
+
+      - name: Install image tools (only with #art)
+        if: contains(github.event.comment.body, '#art')
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core > /dev/null
+          pip install -q pillow numpy opencv-python-headless scikit-image scipy
+          pip install -q rembg onnxruntime || echo "rembg unavailable, GrabCut fallback"
 
       - name: Start Gemini Calo proxy
         env:
@@ -43,7 +52,7 @@ jobs:
           GEMINI_API_KEY: local-proxy
           GOOGLE_GENERATIVE_AI_API_KEY: local-proxy
         with:
-          model: google/gemini-3.5-flash-lite
+          model: ${{ contains(github.event.comment.body, '#strong') && 'google/gemini-3.5-flash' || 'google/gemini-3.5-flash-lite' }}
 
       - name: Post debug logs on failure
         if: failure()
