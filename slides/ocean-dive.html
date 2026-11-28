@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>الغوص إلى الأعماق — رحلة من سطح المحيط إلى قاع خندق ماريانا</title>
+<style>
+/* ===========================================
+   FIXED 16:9 STAGE: MANDATORY BASE STYLES
+   =========================================== */
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #02040d;
+    font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+    color: #f0f4f8;
+    user-select: none;
+}
+
+.deck-viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: #02040d;
+}
+
+.deck-stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    transform-origin: 0 0;
+    background: transparent;
+}
+
+/* World background & Parallax layers */
+#world {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, 
+        #7fd8ff 0%, 
+        #0a78c2 12%, 
+        #0b4a8a 30%, 
+        #122b5e 50%, 
+        #0a1a3f 70%, 
+        #050b1f 88%, 
+        #02040d 100%);
+    background-size: 100% 9000px;
+    background-position: 0 0;
+    transition: background-position 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+    z-index: 0;
+}
+
+.parallax-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    will-change: transform;
+}
+
+/* Canvas overlay */
+#particle-canvas {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* Slides */
+.slide {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 100px 140px;
+    box-sizing: border-box;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 3;
+    transition: opacity 0.8s ease, transform 0.8s cubic-bezier(0.25, 1, 0.5, 1), clip-path 0.9s cubic-bezier(0.77, 0, 0.18, 1);
+}
+
+.slide.active {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 5;
+}
+
+/* Transitions */
+.trans-iris {
+    clip-path: circle(0% at 50% 50%);
+}
+.slide.active.trans-iris {
+    clip-path: circle(150% at 50% 50%);
+}
+
+.trans-curtains {
+    clip-path: inset(0 50% 0 50%);
+}
+.slide.active.trans-curtains {
+    clip-path: inset(0 0% 0 0%);
+}
+
+.trans-diagonal {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+}
+.slide.active.trans-diagonal {
+    clip-path: polygon(0 0, 140% 0, 100% 100%, 0 100%);
+}
+
+.trans-flip3d {
+    transform: perspective(1400px) rotateX(35deg) scale(0.85);
+    opacity: 0;
+}
+.slide.active.trans-flip3d {
+    transform: perspective(1400px) rotateX(0deg) scale(1);
+    opacity: 1;
+}
+
+.trans-peel {
+    transform: translateY(80px) scale(0.95);
+    opacity: 0;
+}
+.slide.active.trans-peel {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+
+/* Bleed Typography */
+.bleed-text {
+    position: absolute;
+    font-size: clamp(8rem, 22vw, 24rem);
+    font-weight: 900;
+    color: transparent;
+    -webkit-text-stroke: 2px rgba(255, 255, 255, 0.08);
+    z-index: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    user-select: none;
+    line-height: 1;
+}
+.bleed-tr { top: -50px; left: -50px; }
+.bleed-br { bottom: -80px; right: -50px; }
+
+/* Typography & Content Layout */
+.slide-content {
+    position: relative;
+    z-index: 4;
+    max-width: 1500px;
+}
+
+h1 {
+    font-size: clamp(3.5rem, 6.5vw, 6rem);
+    font-weight: 800;
+    margin: 0 0 24px 0;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+    text-shadow: 0 10px 30px rgba(0,0,0,0.4);
+}
+
+h2 {
+    font-size: clamp(2.5rem, 4.5vw, 4.2rem);
+    font-weight: 800;
+    margin: 0 0 20px 0;
+    line-height: 1.2;
+    color: #ffffff;
+}
+
+p, li {
+    font-size: clamp(1.4rem, 2.2vw, 2.1rem);
+    line-height: 1.6;
+    color: #d0e1fd;
+    margin: 0 0 18px 0;
+}
+
+.subtitle {
+    font-size: clamp(1.8rem, 2.8vw, 2.6rem);
+    color: #7fd8ff;
+    font-weight: 500;
+    margin-bottom: 30px;
+}
+
+/* Word Reveal Animation */
+.w {
+    display: inline-block;
+    opacity: 0;
+    transform: translateY(35px) rotateX(-45deg);
+    filter: blur(6px);
+    transition: all 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) calc(var(--i) * 45ms + 200ms);
+}
+.slide.active .w {
+    opacity: 1;
+    transform: none;
+    filter: none;
+}
+
+/* Grid & Cards */
+.grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 40px;
+    margin-top: 30px;
+}
+
+.grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 30px;
+    margin-top: 30px;
+}
+
+.card {
+    background: rgba(15, 30, 60, 0.55);
+    border: 1px solid rgba(127, 216, 255, 0.2);
+    border-radius: 24px;
+    padding: 40px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+    transition: transform 0.2s ease, border-color 0.3s ease, background 0.3s ease;
+    transform-style: preserve-3d;
+}
+
+.card:hover {
+    border-color: rgba(127, 216, 255, 0.6);
+    background: rgba(20, 45, 85, 0.7);
+}
+
+.card h3 {
+    font-size: 2rem;
+    color: #7fd8ff;
+    margin: 0 0 15px 0;
+}
+
+.card p {
+    font-size: 1.4rem;
+    margin: 0;
+    color: #b8d4f8;
+}
+
+/* HUD Sidebar (Depth Meter) */
+.hud-sidebar {
+    position: fixed;
+    right: 50px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 100;
+    background: rgba(5, 12, 30, 0.75);
+    border: 1px solid rgba(127, 216, 255, 0.25);
+    padding: 25px 15px;
+    border-radius: 40px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+}
+
+.hud-depth-display {
+    text-align: center;
+    margin-bottom: 25px;
+    border-bottom: 1px solid rgba(255,255,255,0.15);
+    padding-bottom: 15px;
+    width: 100%;
+}
+
+.hud-depth-val {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: #7fd8ff;
+    font-family: monospace;
+}
+
+.hud-depth-label {
+    font-size: 0.85rem;
+    color: #8da4c4;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.hud-track {
+    position: relative;
+    width: 6px;
+    height: 320px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 3px;
+    margin-bottom: 25px;
+}
+
+.hud-thumb {
+    position: absolute;
+    right: -5px;
+    width: 16px;
+    height: 16px;
+    background: #7fd8ff;
+    border: 3px solid #050b1f;
+    border-radius: 50%;
+    top: 0%;
+    transition: top 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+    box-shadow: 0 0 12px #7fd8ff;
+}
+
+.hud-dots {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.hud-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+    border: none;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    padding: 0;
+}
+
+.hud-dot.active {
+    background: #7fd8ff;
+    transform: scale(1.3);
+    box-shadow: 0 0 10px #7fd8ff;
+}
+
+/* Timeline */
+.timeline-container {
+    position: relative;
+    margin-top: 40px;
+    padding-right: 40px;
+}
+
+.timeline-line {
+    position: absolute;
+    right: 15px;
+    top: 10px;
+    bottom: 10px;
+    width: 4px;
+    background: rgba(127, 216, 255, 0.2);
+    border-radius: 2px;
+    overflow: hidden;
+}
+
+.timeline-progress {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 100%;
+    height: 100%;
+    background: #7fd8ff;
+    transform: translateY(-100%);
+    transition: transform 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+    box-shadow: 0 0 15px #7fd8ff;
+}
+
+.slide.active .timeline-progress {
+    transform: translateY(0);
+}
+
+.timeline-items {
+    display: flex;
+    flex-direction: column;
+    gap: 30px;
+}
+
+.timeline-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 25px;
+    opacity: 0;
+    transform: translateX(30px);
+    transition: all 0.6s ease;
+}
+
+.slide.active .timeline-item {
+    opacity: 1;
+    transform: translateX(0);
+}
+.slide.active .timeline-item:nth-child(1) { transition-delay: 0.2s; }
+.slide.active .timeline-item:nth-child(2) { transition-delay: 0.4s; }
+.slide.active .timeline-item:nth-child(3) { transition-delay: 0.6s; }
+.slide.active .timeline-item:nth-child(4) { transition-delay: 0.8s; }
+
+.timeline-dot-indicator {
+    position: absolute;
+    right: -40px;
+    top: 8px;
+    width: 14px;
+    height: 14px;
+    background: #050b1f;
+    border: 3px solid #7fd8ff;
+    border-radius: 50%;
+    box-shadow: 0 0 10px #7fd8ff;
+}
+
+.timeline-content {
+    background: rgba(15, 30, 60, 0.6);
+    border: 1px solid rgba(127, 216, 255, 0.2);
+    padding: 25px 35px;
+    border-radius: 20px;
+    flex: 1;
+    backdrop-filter: blur(10px);
+}
+
+.timeline-year {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: #7fd8ff;
+    margin-bottom: 8px;
+    font-family: monospace;
+}
+
+/* Stats / Counter Box */
+.stat-box {
+    text-align: center;
+    background: rgba(15, 30, 60, 0.6);
+    border: 1px solid rgba(127, 216, 255, 0.3);
+    border-radius: 30px;
+    padding: 50px 30px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+}
+
+.stat-number {
+    font-size: clamp(3.5rem, 6vw, 5.5rem);
+    font-weight: 900;
+    color: #7fd8ff;
+    font-family: monospace;
+    margin-bottom: 15px;
+    text-shadow: 0 0 25px rgba(127, 216, 255, 0.4);
+}
+
+.stat-label {
+    font-size: 1.6rem;
+    color: #d0e1fd;
+    font-weight: 600;
+}
+
+/* Deck Controls Hint */
+.deck-controls-hint {
+    position: fixed;
+    bottom: 25px;
+    left: 50px;
+    background: rgba(5, 12, 30, 0.7);
+    border: 1px solid rgba(127, 216, 255, 0.2);
+    padding: 12px 25px;
+    border-radius: 30px;
+    font-size: 0.95rem;
+    color: #8da4c4;
+    z-index: 100;
+    backdrop-filter: blur(8px);
+    letter-spacing: 0.5px;
+}
+
+/* Zone badges */
+.zone-badge {
+    display: inline-block;
+    background: rgba(127, 216, 255, 0.15);
+    border: 1px solid rgba(127, 216, 255, 0.4);
+    color: #7fd8ff;
+    padding: 8px 20px;
+    border-radius: 30px;
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin-bottom: 20px;
+    letter-spacing: 1px;
+}
+</style>
+</head>
+<body>
+
+<div class="deck-viewport">
+  <div class="deck-stage" id="deckStage">
+    
+    <!-- World Background & SVG Parallax Layers -->
+    <div id="world"></div>
+    <div class="parallax-layer" data-depth="0.2" style="transform: translate3d(0,0,0)">
+      <svg width="1920" height="1080" viewBox="0 0 1920 1080" fill="none" xmlns="http://www.w3.org/2000/svg" style="opacity: 0.25;">
+        <!-- Distant fish schools & ambient shapes -->
+        <circle cx="300" cy="200" r="150" fill="url(#grad1)" filter="blur(40px)"/>
+        <path d="M200 400 Q400 350 600 420 T1000 390" stroke="#7fd8ff" stroke-width="2" stroke-dasharray="10 15"/>
+        <path d="M1200 700 Q1500 650 1800 720" stroke="#ff4fd8" stroke-width="1.5" stroke-dasharray="8 12"/>
+      </svg>
+    </div>
+    <div class="parallax-layer" data-depth="0.5" style="transform: translate3d(0,0,0)">
+      <svg width="1920" height="1080" viewBox="0 0 1920 1080" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Jellyfish / Anglerfish silhouette elements -->
+        <g opacity="0.4">
+          <ellipse cx="1500" cy="250" rx="40" ry="50" fill="#3ff0e0" filter="blur(8px)"/>
+          <path d="M1500 300 Q1490 380 1510 450 M1480 300 Q1470 370 1490 440 M1520 300 Q1530 380 1510 440" stroke="#3ff0e0" stroke-width="2"/>
+        </g>
+        <g opacity="0.35">
+          <ellipse cx="400" cy="850" rx="70" ry="40" fill="#ff7a3d" filter="blur(10px)"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Canvas for Marine Snow & Bioluminescence -->
+    <canvas id="particle-canvas" width="1920" height="1080"></canvas>
+
+    <!-- ================= SLIDE 1: Title ================= -->
+    <section class="slide trans-iris active" data-depth-idx="0" data-depth-text="0 م" data-temp="24 °م" data-press="1 ضغط جوي">
+      <div class="bleed-text bleed-tr">OCEAN</div>
+      <div class="slide-content">
+        <div class="zone-badge">السطح والمنطقة المضيئة</div>
+        <h1><span class="w">الغوص</span> <span class="w">إلى</span> <span class="w">الأعماق</span></h1>
+        <div class="subtitle"><span class="w">رحلة</span> <span class="w">من</span> <span class="w">سطح</span> <span class="w">المحيط</span> <span class="w">إلى</span> <span class="w">قاع</span> <span class="w">خندق</span> <span class="w">ماريانا</span></div>
+        <p><span class="w">استكشف</span> <span class="w">أسرار</span> <span class="w">الكوكب</span> <span class="w">الأزرق</span> <span class="w">عبر</span> <span class="w">أعماق</span> <span class="w">ساحقة</span> <span class="w">وعوالم</span> <span class="w">مجهولة.</span></p>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 2: Epipelagic ================= -->
+    <section class="slide trans-curtains" data-depth-idx="1" data-depth-text="0 - 200 م" data-temp="20 - 25 °م" data-press="1 - 20 ضغط جوي">
+      <div class="bleed-text bleed-br">01</div>
+      <div class="slide-content">
+        <div class="zone-badge">المنطقة المضيئة (Epipelagic)</div>
+        <h2><span class="w">سطح</span> <span class="w">ينبض</span> <span class="w">بالحياة</span> <span class="w">والضياء</span></h2>
+        <div class="grid-2">
+          <div class="card tilt-card">
+            <h3>الضوء والحرارة</h3>
+            <p>ضوء ساطع يغمر المنطقة، مع حرارة متغيرة حسب خطوط العرض. معظم عمليات التمثيل الضوئي في كوكب الأرض تحدث قرب هذا السطح بفضل العوالق النباتية.</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>الحياة والضغط</h3>
+            <p>أسراب أسماك كثيفة وتنوع بيولوجي هائل. يتراوح الضغط الجوي هنا بين 1 إلى 20 ضغطًا جويًا مع تزايد العمق.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 3: Mesopelagic ================= -->
+    <section class="slide trans-diagonal" data-depth-idx="2" data-depth-text="200 - 1000 م" data-temp="5 - 15 °م" data-press="20 - 100 ضغط جوي">
+      <div class="bleed-text bleed-br">02</div>
+      <div class="slide-content">
+        <div class="zone-badge">منطقة الشفق (Mesopelagic)</div>
+        <h2><span class="w">عالم</span> <span class="w">الظل</span> <span class="w">والإضاءة</span> <span class="w">الحيوية</span></h2>
+        <div class="grid-2">
+          <div class="card tilt-card">
+            <h3>الضوء والحرارة</h3>
+            <p>ضوء خافت للغاية (الشفق البحري). يحدث هبوط سريع في درجات الحرارة (الثيرموكلاين) ليصل إلى نحو 5 أو 6 درجات مئوية عند عمق 1000 متر.</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>التكيف الحيوي</h3>
+            <p>عيون كبيرة ومتطورة لالتقاط أقل كمية ضوء متبقية، وظهور مذهل للإضاءة الحيوية (Bioluminescence) لدى العديد من الكائنات للدفاع أو التجاذب.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 4: Bathypelagic ================= -->
+    <section class="slide trans-flip3d" data-depth-idx="3" data-depth-text="1000 - 4000 م" data-temp="4 °م ثابتة" data-press="100 - 400 ضغط جوي">
+      <div class="bleed-text bleed-br">03</div>
+      <div class="slide-content">
+        <div class="zone-badge">منطقة منتصف الليل (Bathypelagic)</div>
+        <h2><span class="w">ظلام</span> <span class="w">دامس</span> <span class="w">وثلوج</span> <span class="w">بحرية</span></h2>
+        <div class="grid-2">
+          <div class="card tilt-card">
+            <h3>البيئة والأعماق</h3>
+            <p>لا ضوء من الشمس نهائيًا؛ الظلام دامس تمامًا والحرارة ثابتة عند نحو 4 درجات مئوية. الضغط هائل يتراوح بين 100 و400 ضغط جوي.</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>الثلج البحري وحيتان العنبر</h3>
+            <p>«الثلج البحري» (بقايا عضوية) يتساقط ببطء شديد من السطح لغذائها، بينما تغوص حيتان العنبر العملاقة إلى هذه الأعماق لصيد الفرائس.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 5: Abyssopelagic ================= -->
+    <section class="slide trans-peel" data-depth-idx="4" data-depth-text="4000 - 6000 م" data-temp="1 - 3 °م" data-press="400 - 600 ضغط جوي">
+      <div class="bleed-text bleed-br">04</div>
+      <div class="slide-content">
+        <div class="zone-badge">الهاوية (Abyssopelagic)</div>
+        <h2><span class="w">مملكة</span> <span class="w">البلا</span> <span class="w">قاع</span></h2>
+        <div class="grid-2">
+          <div class="card tilt-card">
+            <h3>التسمية والضغط</h3>
+            <p>مستمدة من الكلمة الإغريقية «أبيسوس» بمعنى بلا قاع. الضغط يسحق الأجسام العادية بـ 400 إلى 600 ضغط جوي والحرارة قرب درجة التجمد.</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>اتساع القاع</h3>
+            <p>تقع فيها نحو ثلاثة أرباع قاع المحيط العميق. كائنات غريبة الشريحة تعتمد كليًا على المواد الهابطة ومصادر الطاقة الكيميائية.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 6: Hadal ================= -->
+    <section class="slide trans-iris" data-depth-idx="5" data-depth-text="6000 - 10,994 م" data-temp="1 - 2 °م" data-press="أكثر من 1000 ضغط جوي">
+      <div class="bleed-text bleed-br">05</div>
+      <div class="slide-content">
+        <div class="zone-badge">الخنادق وأعمق النقاط (Hadal)</div>
+        <h2><span class="w">أعماق</span> <span class="w">هيدس</span> <span class="w">وخندق</span> <span class="w">ماريانا</span></h2>
+        <div class="grid-3">
+          <div class="card tilt-card">
+            <h3>التسمية والضغط</h3>
+            <p>مسماة نسبة إلى «هيدس» إله العالم السفلي عند الإغريق. يتجاوز الضغط ألف ضغط جوي في أعمق نقطة (تشالنجر ديب).</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>الفورامنيفيرا</h3>
+            <p>اكتُشفت كائنات دقيقة مذهلة (الفورامنيفيرا) في قاع تشالنجر ديب عام 2005 قادرة على تحمل هذا الضغط الساحق.</p>
+          </div>
+          <div class="card tilt-card">
+            <h3>أعمق سمكة</h3>
+            <p>رُصدت أعمق سمكة (سمكة الحلزون ماريانا) على عمق 8,372 مترًا تسبح في ظلام تام وبرودة قارسة.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 7: Human Journey (Timeline) ================= -->
+    <section class="slide trans-curtains" data-depth-idx="6" data-depth-text="استكشاف بشري" data-temp="—" data-press="—">
+      <div class="bleed-text bleed-br">TIME</div>
+      <div class="slide-content" style="max-width: 1600px;">
+        <div class="zone-badge">محطات الاستكشاف البشري</div>
+        <h2><span class="w">الرحلة</span> <span class="w">البشرية</span> <span class="w">إلى</span> <span class="w">الأعماق</span></h2>
+        <div class="timeline-container">
+          <div class="timeline-line"><div class="timeline-progress"></div></div>
+          <div class="timeline-items">
+            <div class="timeline-item">
+              <div class="timeline-dot-indicator"></div>
+              <div class="timeline-content">
+                <div class="timeline-year">1875</div>
+                <p>رحلة السفينة البريطانية HMS Challenger تسجل أول قياس عمق موثق عند 8,184 مترًا.</p>
+              </div>
+            </div>
+            <div class="timeline-item">
+              <div class="timeline-dot-indicator"></div>
+              <div class="timeline-content">
+                <div class="timeline-year">1960</div>
+                <p>الغاطسة التاريخية Trieste بقيادة دون والش وجاك بيكار تبلغ قاع خندق ماريانا بنجاح.</p>
+              </div>
+            </div>
+            <div class="timeline-item">
+              <div class="timeline-dot-indicator"></div>
+              <div class="timeline-content">
+                <div class="timeline-year">1995</div>
+                <p>المسبار الروبوتي الياباني Kaiko يسجل أرقامًا قياسية جديدة في الاستكشاف السحيق.</p>
+              </div>
+            </div>
+            <div class="timeline-item">
+              <div class="timeline-dot-indicator"></div>
+              <div class="timeline-content">
+                <div class="timeline-year">2009</div>
+                <p>المسبار العميق Nereus يصل إلى عمق 10,902 مترًا مستكشفًا قاع الخنادق.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 8: Numbers & Stats ================= -->
+    <section class="slide trans-diagonal" data-depth-idx="7" data-depth-text="إحصائيات" data-temp="—" data-press="—">
+      <div class="bleed-text bleed-br">DATA</div>
+      <div class="slide-content">
+        <div class="zone-badge">أرقام وحقائق المحيط</div>
+        <h2><span class="w">أرقام</span> <span class="w">قياسية</span> <span class="w">من</span> <span class="w">قلب</span> <span class="w">المحيط</span></h2>
+        <div class="grid-2" style="margin-top: 50px;">
+          <div class="stat-box">
+            <div class="stat-number" data-target="3790">0</div>
+            <div class="stat-label">متوسط عمق المحيط (متر)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-number" data-target="10994">0</div>
+            <div class="stat-label">أعمق نقطة في الأرض - تشالنجر ديب (متر)</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SLIDE 9: Conclusion ================= -->
+    <section class="slide trans-flip3d" data-depth-idx="8" data-depth-text="القاع النهائي" data-temp="1.5 °م" data-press="1086 ضغط جوي">
+      <div class="bleed-text bleed-tr">FINAL</div>
+      <div class="slide-content" style="text-align: center; max-width: 1400px; margin: 0 auto;">
+        <div class="zone-badge">الخاتمة والآفاق</div>
+        <h1><span class="w">ما</span> <span class="w">زالت</span> <span class="w">الخنادق</span> <span class="w">من</span> <span class="w">أقل</span> <span class="w">بيئات</span> <span class="w">الأرض</span> <span class="w">استكشافًا</span></h1>
+        <div class="subtitle" style="margin-top: 20px;"><span class="w">ماذا</span> <span class="w">ينتظرنا</span> <span class="w">في</span> <span class="w">الأسفل؟</span></div>
+        <p style="margin-top: 40px; font-size: 1.3rem; opacity: 0.8;">
+          المصادر: NOAA • جامعة هاواي (Exploring Our Fluid Earth) • NPR
+        </p>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<!-- Fixed HUD Sidebar (Depth Meter) -->
+<div class="hud-sidebar" id="hudSidebar">
+  <div class="hud-depth-display">
+    <div class="hud-depth-val" id="hudDepthVal">0 م</div>
+    <div class="hud-depth-label">العمق الحالي</div>
+  </div>
+  <div class="hud-track">
+    <div class="hud-thumb" id="hudThumb"></div>
+  </div>
+  <div class="hud-dots" id="hudDots">
+    <button class="hud-dot active" data-slide="0"></button>
+    <button class="hud-dot" data-slide="1"></button>
+    <button class="hud-dot" data-slide="2"></button>
+    <button class="hud-dot" data-slide="3"></button>
+    <button class="hud-dot" data-slide="4"></button>
+    <button class="hud-dot" data-slide="5"></button>
+    <button class="hud-dot" data-slide="6"></button>
+    <button class="hud-dot" data-slide="7"></button>
+    <button class="hud-dot" data-slide="8"></button>
+  </div>
+</div>
+
+<div class="deck-controls-hint">
+  التنقل: الأسهم ◄ ► أو العجلة أو النقر • F لشاشة كاملة
+</div>
+
+<script>
+/* ===========================================
+   OCEAN DIVE PRESENTATION ENGINE
+   =========================================== */
+const slides = document.querySelectorAll('.slide');
+const totalSlides = slides.length;
+let currentSlide = 0;
+let isAnimating = false;
+
+const hudDepthVal = document.getElementById('hudDepthVal');
+const hudThumb = document.getElementById('hudThumb');
+const hudDots = document.querySelectorAll('.hud-dot');
+const world = document.getElementById('world');
+const layers = document.querySelectorAll('.parallax-layer');
+
+// Stage scaling for fixed 1920x1080
+function resizeStage() {
+    const stage = document.getElementById('deckStage');
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const scaleX = w / 1920;
+    const scaleY = h / 1080;
+    const scale = Math.min(scaleX, scaleY);
+    const offsetX = (w - 1920 * scale) / 2;
+    const offsetY = (h - 1080 * scale) / 2;
+    stage.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+}
+window.addEventListener('resize', resizeStage);
+resizeStage();
+
+// Parallax mouse movement
+let mouseX = 0, mouseY = 0;
+let curX = 0, curY = 0;
+window.addEventListener('pointermove', e => {
+    mouseX = (e.clientX / window.innerWidth - 0.5);
+    mouseY = (e.clientY / window.innerHeight - 0.5);
+});
+
+function updateParallax() {
+    curX += (mouseX - curX) * 0.08;
+    curY += (mouseY - curY) * 0.08;
+    layers.forEach(l => {
+        const d = parseFloat(l.dataset.depth || 0.2);
+        l.style.transform = `translate3d(${curX * d * -50}px, ${curY * d * -30}px, 0)`;
+    });
+    requestAnimationFrame(updateParallax);
+}
+requestAnimationFrame(updateParallax);
+
+// 3D Card Tilt effect
+document.querySelectorAll('.tilt-card').forEach(card => {
+    card.addEventListener('pointermove', e => {
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - 0.5;
+        const y = (e.clientY - r.top) / r.height - 0.5;
+        card.style.transform = `perspective(900px) rotateY(${x * 12}deg) rotateX(${-y * 12}deg) translateY(-5px)`;
+    });
+    card.addEventListener('pointerleave', () => {
+        card.style.transform = 'perspective(900px) rotateY(0deg) rotateX(0deg) translateY(0px)';
+    });
+});
+
+// Canvas Particle System (Marine snow & bioluminescence)
+const canvas = document.getElementById('particle-canvas');
+const ctx = canvas.getContext('2d');
+const particles = [];
+const particleCount = 100;
+
+for (let i = 0; i < particleCount; i++) {
+    particles.push({
+        x: Math.random() * 1920,
+        y: Math.random() * 1080,
+        r: Math.random() * 2.5 + 0.8,
+        vy: Math.random() * 0.8 + 0.3,
+        vx: (Math.random() - 0.5) * 0.4,
+        alpha: Math.random() * 0.7 + 0.2,
+        color: Math.random() > 0.6 ? (Math.random() > 0.5 ? '#3ff0e0' : '#ff4fd8') : '#ffffff'
+    });
+}
+
+function animateParticles() {
+    if (document.hidden) {
+        requestAnimationFrame(animateParticles);
+        return;
+    }
+    ctx.clearRect(0, 0, 1920, 1080);
+    
+    // In deeper zones, globalCompositeOperation 'lighter' gives glowing bioluminescence
+    ctx.globalCompositeOperation = currentSlide > 1 ? 'lighter' : 'source-over';
+
+    particles.forEach(p => {
+        p.y += p.vy + (currentSlide * 0.2);
+        p.x += p.vx;
+        if (p.y > 1080) { p.y = 0; p.x = Math.random() * 1920; }
+        if (p.x < 0) p.x = 1920;
+        if (p.x > 1920) p.x = 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = p.alpha * (currentSlide > 2 ? 0.9 : 0.5);
+        ctx.fill();
+    });
+    requestAnimationFrame(animateParticles);
+}
+requestAnimationFrame(animateParticles);
+
+// Counter Animation for stats
+function animateCounters(slideEl) {
+    const counters = slideEl.querySelectorAll('.stat-number');
+    counters.forEach(counter => {
+        const target = +counter.dataset.target;
+        let start = 0;
+        const duration = 1800;
+        const startTime = performance.now();
+        function updateCount(currentTime) {
+            const elapsed = currentTime - startTime;
+            const progress = Math.min(1, elapsed / duration);
+            const ease = 1 - Math.pow(1 - progress, 3);
+            counter.textContent = Math.round(target * ease).toLocaleString('en-US');
+            if (progress < 1) {
+                requestAnimationFrame(updateCount);
+            }
+        }
+        requestAnimationFrame(updateCount);
+    });
+}
+
+// Slide Transition Logic
+function goToSlide(index) {
+    if (index < 0 || index >= totalSlides || isAnimating) return;
+    isAnimating = true;
+
+    slides[currentSlide].classList.remove('active');
+    hudDots[currentSlide].classList.remove('active');
+
+    currentSlide = index;
+
+    slides[currentSlide].classList.add('active');
+    hudDots[currentSlide].classList.add('active');
+
+    // Update World background offset according to depth/slide index
+    const bgPosPercent = (currentSlide / (totalSlides - 1)) * 100;
+    world.style.backgroundPosition = `0 ${bgPosPercent}%`;
+
+    // Update HUD
+    const activeSlideEl = slides[currentSlide];
+    hudDepthVal.textContent = activeSlideEl.dataset.depthText || '0 م';
+    const thumbTop = (currentSlide / (totalSlides - 1)) * 88;
+    hudThumb.style.top = thumbTop + '%';
+
+    // Check stats counter
+    if (activeSlideEl.querySelector('.stat-number')) {
+        animateCounters(activeSlideEl);
+    }
+
+    // Update URL hash
+    window.location.hash = `slide-${currentSlide + 1}`;
+
+    setTimeout(() => {
+        isAnimating = false;
+    }, 850);
+}
+
+// Keyboard & Wheel navigation
+window.addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === ' ') {
+        e.preventDefault();
+        goToSlide(currentSlide + 1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        goToSlide(currentSlide - 1);
+    } else if (e.key === 'f' || e.key === 'F') {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen();
+        } else {
+            document.exitFullscreen();
+        }
+    }
+});
+
+let wheelTimeout = null;
+window.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (wheelTimeout) return;
+    wheelTimeout = setTimeout(() => {
+        wheelTimeout = null;
+    }, 800);
+
+    if (e.deltaY > 0) {
+        goToSlide(currentSlide + 1);
+    } else {
+        goToSlide(currentSlide - 1);
+    }
+}, { passive: false });
+
+// Touch swipe support
+let touchStartY = 0;
+window.addEventListener('touchstart', e => {
+    touchStartY = e.touches[0].clientY;
+}, { passive: true });
+
+window.addEventListener('touchend', e => {
+    const diff = touchStartY - e.changedTouches[0].clientY;
+    if (Math.abs(diff) > 50) {
+        if (diff > 0) {
+            goToSlide(currentSlide + 1);
+        } else {
+            goToSlide(currentSlide - 1);
+        }
+    }
+}, { passive: true });
+
+// HUD dot clicks
+hudDots.forEach((dot, idx) => {
+    dot.addEventListener('click', () => {
+        goToSlide(idx);
+    });
+});
+
+// Initial hash check
+window.addEventListener('DOMContentLoaded', () => {
+    const hash = window.location.hash;
+    if (hash) {
+        const match = hash.match(/slide-(\d+)/);
+        if (match) {
+            const idx = parseInt(match[1]) - 1;
+            if (idx >= 0 && idx < totalSlides) {
+                goToSlide(idx);
+            }
+        }
+    }
+});
+</script>
+</body>
+</html>
