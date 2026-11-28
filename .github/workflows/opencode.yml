@@ -31,6 +31,17 @@ jobs:
       - name: Install opencode CLI
         run: npm i -g opencode-ai 2>&1 | tail -3 && opencode --version
 
+      - name: Start Gemini Calo proxy (repo secret GEMINI_KEYS)
+        continue-on-error: true
+        env:
+          GEMINI_CALO_API_KEYS: ${{ secrets.GEMINI_KEYS }}
+          GEMINI_CALO_HTTP_PORT: "8080"
+        run: |
+          pip install -q gemini-calo
+          nohup gemini-calo > /tmp/gemini-calo.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8080/ && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/ && echo "proxy up"
+
       - name: Run opencode (tries free models with both keys)
         env:
           K1: ${{ secrets.OPENROUTER_API_KEY }}
@@ -49,24 +60,27 @@ jobs:
           ordered += [i for i in ids if i not in ordered]
           print("free tool-capable models:", ordered, flush=True)
           keys = [k for k in (os.environ.get("K1"), os.environ.get("K2")) if k]
+          json.dump({"$schema": "https://opencode.ai/config.json", "model": "google/gemini-3.5-flash-lite",
+                     "provider": {"google": {"options": {"baseURL": "http://127.0.0.1:8080/v1beta", "apiKey": "local-proxy"}}}},
+                    open("/tmp/oc-gemini.json", "w"))
+          attempts = [("google/gemini-3.5-flash-lite", {"OPENCODE_CONFIG": "/tmp/oc-gemini.json", "GEMINI_API_KEY": "local-proxy", "GOOGLE_GENERATIVE_AI_API_KEY": "local-proxy"}, "gemini-proxy")]
+          for model in ordered[:4]:
+              for ki, key in enumerate(keys, 1):
+                  attempts.append(("openrouter/" + model, {"OPENROUTER_API_KEY": key}, f"{model} key{ki}"))
           log = open("/tmp/oc.log", "a")
           ok = False
-          for model in ordered[:5]:
-              for ki, key in enumerate(keys, 1):
-                  hdr = f"\n===== model={model} key={ki} =====\n"
-                  print(hdr, flush=True); log.write(hdr)
-                  env = dict(os.environ, OPENROUTER_API_KEY=key)
-                  try:
-                      p = subprocess.run(["opencode", "run", "-m", "openrouter/" + model, os.environ["COMMENT"]],
-                                         env=env, capture_output=True, text=True, timeout=1200)
-                      out = (p.stdout or "") + (p.stderr or "")
-                      rc = p.returncode
-                  except subprocess.TimeoutExpired:
-                      out, rc = "TIMEOUT", 1
-                  print(out[-1500:], flush=True); log.write(out[-6000:]); log.flush()
-                  if rc == 0 and "Error:" not in out and subprocess.run("git status --porcelain slides game | grep -q .", shell=True).returncode == 0:
-                      ok = True; break
-              if ok: break
+          for model, extra, label in attempts:
+              hdr = f"\n===== {label} =====\n"
+              print(hdr, flush=True); log.write(hdr)
+              try:
+                  p = subprocess.run(["opencode", "run", "-m", model, os.environ["COMMENT"]],
+                                     env=dict(os.environ, **extra), capture_output=True, text=True, timeout=1500)
+                  out = (p.stdout or "") + (p.stderr or ""); rc = p.returncode
+              except subprocess.TimeoutExpired:
+                  out, rc = "TIMEOUT", 1
+              print(out[-1500:], flush=True); log.write(out[-6000:]); log.flush()
+              if rc == 0 and "Error:" not in out and subprocess.run("git status --porcelain slides game | grep -q .", shell=True).returncode == 0:
+                  ok = True; break
           sys.exit(0 if ok else 1)
           PY
 
@@ -80,6 +94,7 @@ jobs:
           fi
 
       - name: Commit, push and open PR
+        if: always()
         run: |
           git config user.name "opencode-agent"
           git config user.email "opencode-agent@users.noreply.github.com"
