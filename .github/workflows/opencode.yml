@@ -29,6 +29,7 @@ jobs:
           GEMINI_CALO_API_KEYS: ${{ secrets.GEMINI_KEYS }}
           GEMINI_CALO_HTTP_PORT: "8080"
           GEMINI_CALO_LOG_LEVEL: INFO
+          GEMINI_CALO_LOG_FILE: /tmp/gemini-calo-app.log
         run: |
           nohup gemini-calo > /tmp/gemini-calo.log 2>&1 &
           for i in $(seq 1 30); do
